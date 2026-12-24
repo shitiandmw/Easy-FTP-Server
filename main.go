@@ -12,6 +12,13 @@ import (
 //go:embed all:frontend/dist
 var assets embed.FS
 
+const (
+	windowWidth         = 440
+	windowHeight        = 664
+	windowHeightReserve = 64
+	windowMinHeight     = 480
+)
+
 func main() {
 	// Create an instance of the app structure
 	app := NewApp()
@@ -19,12 +26,12 @@ func main() {
 	// Create application with options
 	err := wails.Run(&options.App{
 		Title:     "Easy FTP Server",
-		Width:     500,
-		Height:    780,
-		MinWidth:  500,
-		MinHeight: 780,
-		MaxWidth:  500,
-		MaxHeight: 780,
+		Width:     windowWidth,
+		Height:    windowHeight,
+		MinWidth:  windowWidth,
+		MinHeight: windowHeight,
+		MaxWidth:  windowWidth,
+		MaxHeight: windowHeight,
 		Frameless: true,
 		AssetServer: &assetserver.Options{
 			Assets: assets,

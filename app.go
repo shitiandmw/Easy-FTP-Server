@@ -34,6 +34,7 @@ func NewApp() *App {
 // so we can call the runtime methods
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
+	a.fitWindowToScreen(ctx)
 
 	// 加载配置
 	config, err := a.LoadConfig()
@@ -42,6 +43,7 @@ func (a *App) startup(ctx context.Context) {
 		ftpServer = ftpserver.NewFTPServer(config.RootDir)
 		ftpServer.SetCredentials(config.Username, config.Password)
 		ftpServer.SetPort(config.Port)
+		ftpServer.SetListenMode(config.ListenMode)
 		go ftpServer.Start()
 	}
 
@@ -58,6 +60,59 @@ func (a *App) startup(ctx context.Context) {
 		time.Sleep(time.Millisecond * 500) // 给托盘图标一些初始化时间
 		runtime.WindowHide(ctx)
 	}
+}
+
+// fitWindowHeight 按屏幕逻辑高度计算窗口高度：正常屏幕保持设计高度，
+// 小屏 / 高缩放时留出任务栏与边距，避免窗口底部超出屏幕。
+func fitWindowHeight(screenHeight int) int {
+	if screenHeight <= 0 {
+		return windowHeight
+	}
+	height := screenHeight - windowHeightReserve
+	if height > windowHeight {
+		return windowHeight
+	}
+	if height < windowMinHeight {
+		return windowMinHeight
+	}
+	return height
+}
+
+func currentScreen(screens []runtime.Screen) (runtime.Screen, bool) {
+	if len(screens) == 0 {
+		return runtime.Screen{}, false
+	}
+	for _, screen := range screens {
+		if screen.IsCurrent {
+			return screen, true
+		}
+	}
+	for _, screen := range screens {
+		if screen.IsPrimary {
+			return screen, true
+		}
+	}
+	return screens[0], true
+}
+
+// fitWindowToScreen 仅在当前屏幕放不下设计高度时收缩窗口；正常屏幕不改尺寸。
+func (a *App) fitWindowToScreen(ctx context.Context) {
+	screens, err := runtime.ScreenGetAll(ctx)
+	if err != nil {
+		return
+	}
+	screen, ok := currentScreen(screens)
+	if !ok {
+		return
+	}
+	height := fitWindowHeight(screen.Size.Height)
+	if height == windowHeight {
+		return
+	}
+	runtime.WindowSetMinSize(ctx, windowWidth, height)
+	runtime.WindowSetMaxSize(ctx, windowWidth, height)
+	runtime.WindowSetSize(ctx, windowWidth, height)
+	runtime.WindowCenter(ctx)
 }
 
 // 系统托盘准备就绪
@@ -116,38 +171,42 @@ func (a *App) Greet(name string) string {
 }
 
 type FTPConfig struct {
-	RootDir   string `json:"RootDir"`
-	Username  string `json:"Username"`
-	Password  string `json:"Password"`
-	Port      string `json:"Port"`
-	AutoStart bool   `json:"AutoStart"`
+	RootDir    string `json:"RootDir"`
+	Username   string `json:"Username"`
+	Password   string `json:"Password"`
+	Port       string `json:"Port"`
+	AutoStart  bool   `json:"AutoStart"`
+	ListenMode string `json:"ListenMode"`
 }
 
 type DefaultConfig struct {
-	RootDir   string `json:"RootDir"`
-	Username  string `json:"Username"`
-	Password  string `json:"Password"`
-	Port      string `json:"Port"`
-	AutoStart bool   `json:"AutoStart"`
+	RootDir    string `json:"RootDir"`
+	Username   string `json:"Username"`
+	Password   string `json:"Password"`
+	Port       string `json:"Port"`
+	AutoStart  bool   `json:"AutoStart"`
+	ListenMode string `json:"ListenMode"`
 }
 
 var ftpServer *ftpserver.FTPServer
 
-func (a *App) StartFTPServer(config FTPConfig) string {
+func (a *App) StartFTPServer(config FTPConfig) (string, error) {
 	if ftpServer != nil {
-		return "FTP服务器已经在运行"
+		return "", fmt.Errorf("FTP服务器已经在运行")
 	}
 
 	ftpServer = ftpserver.NewFTPServer(config.RootDir)
 	ftpServer.SetCredentials(config.Username, config.Password)
 	ftpServer.SetPort(config.Port)
+	ftpServer.SetListenMode(config.ListenMode)
 
 	err := ftpServer.Start()
 	if err != nil {
-		return "启动FTP服务器失败: " + err.Error()
+		ftpServer = nil
+		return "", err
 	}
 
-	return "FTP服务器启动成功"
+	return "FTP服务器启动成功", nil
 }
 
 func (a *App) StopFTPServer() string {
@@ -185,10 +244,11 @@ func (a *App) GetDefaultConfig() DefaultConfig {
 	rootDir := filepath.Dir(exePath)
 
 	return DefaultConfig{
-		RootDir:  rootDir,
-		Username: "admin",  // 默认用户名
-		Password: "123456", // 默认密码
-		Port:     "2121",   // 默认端口
+		RootDir:    rootDir,
+		Username:   "admin",  // 默认用户名
+		Password:   "123456", // 默认密码
+		Port:       "2121",   // 默认端口
+		ListenMode: ftpserver.ListenIPv4,
 	}
 }
 
@@ -227,6 +287,7 @@ func (a *App) LoadConfig() (DefaultConfig, error) {
 	if err != nil {
 		return DefaultConfig{}, err
 	}
+	config.ListenMode = ftpserver.NormalizeListenMode(config.ListenMode)
 	return config, nil
 }
 
@@ -310,10 +371,10 @@ func (a *App) MinimizeToTray() {
 	runtime.WindowHide(a.ctx)
 }
 
-// GetServerIP returns the server's IP address
-func (a *App) GetServerIP() string {
+// GetServerAddresses 返回当前监听模式下可供复制的 FTP 地址
+func (a *App) GetServerAddresses() []string {
 	if ftpServer == nil {
-		return ""
+		return nil
 	}
-	return ftpServer.GetServerIP()
+	return ftpServer.GetServerAddresses()
 }

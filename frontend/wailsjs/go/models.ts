@@ -6,6 +6,7 @@ export namespace main {
 	    Password: string;
 	    Port: string;
 	    AutoStart: boolean;
+	    ListenMode: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new DefaultConfig(source);
@@ -18,6 +19,7 @@ export namespace main {
 	        this.Password = source["Password"];
 	        this.Port = source["Port"];
 	        this.AutoStart = source["AutoStart"];
+	        this.ListenMode = source["ListenMode"];
 	    }
 	}
 	export class FTPConfig {
@@ -26,6 +28,7 @@ export namespace main {
 	    Password: string;
 	    Port: string;
 	    AutoStart: boolean;
+	    ListenMode: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new FTPConfig(source);
@@ -38,6 +41,7 @@ export namespace main {
 	        this.Password = source["Password"];
 	        this.Port = source["Port"];
 	        this.AutoStart = source["AutoStart"];
+	        this.ListenMode = source["ListenMode"];
 	    }
 	}
 

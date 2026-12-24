@@ -11,28 +11,45 @@ import (
 	"strings"
 	"sync"
 
-	"os/exec"
-
 	"github.com/goftp/server"
 )
 
+// 监听模式
+const (
+	ListenIPv4 = "ipv4" // 仅监听 IPv4
+	ListenIPv6 = "ipv6" // 仅监听 IPv6（链路本地地址 fe80::）
+	ListenBoth = "both" // 同时监听 IPv4 和 IPv6
+)
+
+// NormalizeListenMode 返回规范化后的监听模式，未知值一律按 IPv4 处理
+func NormalizeListenMode(mode string) string {
+	switch mode {
+	case ListenIPv6, ListenBoth:
+		return mode
+	default:
+		return ListenIPv4
+	}
+}
+
 type FTPServer struct {
-	rootDir  string
-	username string
-	password string
-	port     string
-	server   *server.Server
-	mu       sync.Mutex
-	logFile  *os.File
+	rootDir    string
+	username   string
+	password   string
+	port       string
+	listenMode string
+	server     *server.Server
+	mu         sync.Mutex
+	logFile    *os.File
 }
 
 // 创建新的 FTP 服务器实例
 func NewFTPServer(rootDir string) *FTPServer {
 	return &FTPServer{
-		rootDir:  rootDir,
-		username: "admin",
-		password: "123456",
-		port:     "2121",
+		rootDir:    rootDir,
+		username:   "admin",
+		password:   "123456",
+		port:       "2121",
+		listenMode: ListenIPv4,
 	}
 }
 
@@ -49,6 +66,13 @@ func (s *FTPServer) SetPort(port string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.port = port
+}
+
+// 设置监听模式
+func (s *FTPServer) SetListenMode(mode string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.listenMode = NormalizeListenMode(mode)
 }
 
 // 实现 Auth 接口
@@ -205,49 +229,26 @@ func (driver *ftpDriver) realPath(path string) string {
 	return filepath.Join(driver.rootDir, path)
 }
 
-// pingIP attempts to ping an IP address and returns true if successful
-func pingIP(ip string) bool {
-	// 使用 -n 1 只ping一次，-w 1000 等待超时1秒
-	cmd := exec.Command("ping", "-n", "1", "-w", "1000", ip)
-	err := cmd.Run()
-	return err == nil
+// isLANInterface 判断网卡是否像真实局域网网卡（以太网/Wi-Fi）。
+// VPN/代理的 TUN 等虚拟网卡通常没有硬件地址，
+// 它们可能抢走默认路由，但不适合作为对外公布的局域网地址。
+func isLANInterface(iface net.Interface) bool {
+	return iface.Flags&net.FlagUp != 0 &&
+		iface.Flags&net.FlagLoopback == 0 &&
+		iface.Flags&net.FlagPointToPoint == 0 &&
+		len(iface.HardwareAddr) > 0
 }
 
-// getGatewayIP returns the gateway IP for a given local IP
-func getGatewayIP(localIP string) string {
-	// 假设网关是 .1，例如 192.168.1.1
-	parts := strings.Split(localIP, ".")
-	if len(parts) == 4 {
-		return strings.Join([]string{parts[0], parts[1], parts[2], "1"}, ".")
-	}
-	return ""
-}
-
-// GetServerIP returns the server's IP address
-func (s *FTPServer) GetServerIP() string {
-	// 使用 UDP 连接到一个公共 IP（这里用 8.8.8.8:53，不会真正建立连接）
-	conn, err := net.Dial("udp", "8.8.8.8:53")
-	if err != nil {
-		// 如果无法建立连接，回退到备用方法
-		return s.getIPByInterfaces()
-	}
-	defer conn.Close()
-
-	// 获取本地地址
-	localAddr := conn.LocalAddr().(*net.UDPAddr)
-	return localAddr.IP.String()
-}
-
-// getIPByInterfaces 是一个备用方法，用于在无法建立 UDP 连接时获取 IP
-func (s *FTPServer) getIPByInterfaces() string {
-	ifaces, err := net.Interfaces()
-	if err != nil {
-		return "localhost"
-	}
-
+// bestLANIPv4 从给定网卡中挑出最合适的 IPv4。
+// 物理网卡优先，并优先选择承载默认路由（defaultIP）且是私有地址的网卡。
+func bestLANIPv4(ifaces []net.Interface, defaultIP string, physicalOnly bool) string {
+	best, bestScore := "", -1
 	for _, iface := range ifaces {
-		// 跳过禁用的接口和回环接口
-		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+		if physicalOnly {
+			if !isLANInterface(iface) {
+				continue
+			}
+		} else if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
 			continue
 		}
 
@@ -255,36 +256,188 @@ func (s *FTPServer) getIPByInterfaces() string {
 		if err != nil {
 			continue
 		}
-
 		for _, addr := range addrs {
-			var ip net.IP
-			switch v := addr.(type) {
-			case *net.IPNet:
-				ip = v.IP
-			case *net.IPAddr:
-				ip = v.IP
-			}
-
-			// 只考虑 IPv4 私有地址
-			if ip == nil || ip.To4() == nil || !ip.IsPrivate() {
+			ip := addrIP(addr)
+			if ip == nil || ip.To4() == nil || ip.IsLoopback() || ip.IsLinkLocalUnicast() {
 				continue
 			}
-
-			// 跳过本地链路地址
-			if ip.IsLinkLocalUnicast() {
-				continue
+			ipStr := ip.String()
+			score := 0
+			if ip.IsPrivate() {
+				score += 4
 			}
-
-			// 跳过以.1结尾的地址（可能是网关）
-			if strings.HasSuffix(ip.String(), ".1") {
-				continue
+			if ipStr == defaultIP {
+				score += 8
 			}
-
-			return ip.String()
+			if !strings.HasSuffix(ipStr, ".1") {
+				score++
+			}
+			if score > bestScore {
+				bestScore, best = score, ipStr
+			}
 		}
 	}
+	return best
+}
 
+// GetServerIP returns the server's LAN IPv4 address.
+//
+// 不能直接采用 UDP 拨号 8.8.8.8 得到的本地地址：代理的 TUN 网卡
+// （例如某些 TUN 网卡的 198.18.0.1）可能拿走默认路由，导致界面显示一个
+// 局域网其他设备无法访问的地址。因此优先选择真实局域网网卡的 IPv4；
+// 只有在不存在物理网卡时才回退到 TUN/虚拟网卡。
+func (s *FTPServer) GetServerIP() string {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return "localhost"
+	}
+	defaultIP := ""
+	if conn, dialErr := net.Dial("udp", "8.8.8.8:53"); dialErr == nil {
+		if localAddr, ok := conn.LocalAddr().(*net.UDPAddr); ok {
+			defaultIP = localAddr.IP.String()
+		}
+		conn.Close()
+	}
+	if ip := bestLANIPv4(ifaces, defaultIP, true); ip != "" {
+		return ip
+	}
+	if ip := bestLANIPv4(ifaces, defaultIP, false); ip != "" {
+		return ip
+	}
+	if defaultIP != "" {
+		return defaultIP
+	}
 	return "localhost"
+}
+
+// addrIP 从 net.Addr 中取出 IP，取不到时返回 nil
+func addrIP(addr net.Addr) net.IP {
+	switch v := addr.(type) {
+	case *net.IPNet:
+		return v.IP
+	case *net.IPAddr:
+		return v.IP
+	}
+	return nil
+}
+
+// bestLinkLocalIPv6 在候选网卡中选出最合适的 IPv6 链路本地地址（带 zone）。
+func bestLinkLocalIPv6(ifaces []net.Interface, primaryIP string, physicalOnly bool) string {
+	best, bestScore := "", -1
+	for _, iface := range ifaces {
+		if physicalOnly {
+			if !isLANInterface(iface) {
+				continue
+			}
+		} else if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		linkLocal := ""
+		hasPrimary, hasGlobal := false, false
+		for _, addr := range addrs {
+			ip := addrIP(addr)
+			if ip == nil {
+				continue
+			}
+			switch {
+			case ip.To4() == nil && ip.IsLinkLocalUnicast():
+				if linkLocal == "" {
+					linkLocal = ip.String()
+				}
+			case ip.String() == primaryIP:
+				hasPrimary = true
+			case ip.To4() == nil && ip.IsGlobalUnicast():
+				hasGlobal = true
+			}
+		}
+		if linkLocal == "" {
+			continue
+		}
+		// 优先选择承载默认路由（primaryIP）的网卡，其次是有全局 IPv6 地址的网卡
+		score := 0
+		if hasGlobal {
+			score += 2
+		}
+		if hasPrimary {
+			score += 4
+		}
+		if score > bestScore {
+			bestScore = score
+			best = fmt.Sprintf("%s%%%d", linkLocal, iface.Index)
+		}
+	}
+	return best
+}
+
+// getLinkLocalIPv6 返回本机真实局域网网卡的 IPv6 链路本地地址（带 zone），
+// 例如 fe80::1%11。仅当不存在物理网卡时才回退到 TUN/虚拟网卡。
+func (s *FTPServer) getLinkLocalIPv6() string {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return ""
+	}
+	primaryIP := s.GetServerIP()
+	if ip := bestLinkLocalIPv6(ifaces, primaryIP, true); ip != "" {
+		return ip
+	}
+	return bestLinkLocalIPv6(ifaces, primaryIP, false)
+}
+
+// hostname 返回当前监听模式对应的监听地址
+func (s *FTPServer) hostname() string {
+	switch NormalizeListenMode(s.listenMode) {
+	case ListenIPv6:
+		return s.getLinkLocalIPv6()
+	case ListenBoth:
+		return "::"
+	default:
+		return "0.0.0.0"
+	}
+}
+
+// withoutZoneID 去掉本机链路本地地址的作用域 ID（%网卡序号）。
+// 绑定和本机路由仍使用带 zone 的地址；但界面/复制出来的是给同一局域网
+// 其他电脑或打印机使用的地址，服务器的网卡序号对其它主机没有意义。
+func withoutZoneID(ip string) string {
+	if i := strings.IndexByte(ip, '%'); i >= 0 {
+		return ip[:i]
+	}
+	return ip
+}
+
+// GetServerAddresses 返回当前监听模式下可供复制、分享的 FTP 地址。
+// IPv6 返回不带 %网卡序号 的链路本地地址（例如 ftp://[fe80::1]:2121）。
+func (s *FTPServer) GetServerAddresses() []string {
+	port := s.port
+	if port == "" {
+		port = "2121"
+	}
+
+	switch NormalizeListenMode(s.listenMode) {
+	case ListenIPv6:
+		if ip := s.getLinkLocalIPv6(); ip != "" {
+			return []string{fmt.Sprintf("ftp://[%s]:%s", withoutZoneID(ip), port)}
+		}
+	case ListenBoth:
+		var addresses []string
+		if ip := s.GetServerIP(); ip != "" {
+			addresses = append(addresses, fmt.Sprintf("ftp://%s:%s", ip, port))
+		}
+		if ip := s.getLinkLocalIPv6(); ip != "" {
+			addresses = append(addresses, fmt.Sprintf("ftp://[%s]:%s", withoutZoneID(ip), port))
+		}
+		return addresses
+	default:
+		if ip := s.GetServerIP(); ip != "" {
+			return []string{fmt.Sprintf("ftp://%s:%s", ip, port)}
+		}
+	}
+	return nil
 }
 
 // 启动 FTP 服务器
@@ -320,6 +473,19 @@ func (s *FTPServer) Start() error {
 	}
 
 	// 服务器配置
+	hostname := s.hostname()
+	if hostname == "" {
+		return fmt.Errorf("no IPv6 link-local address found")
+	}
+	// Go 在 Windows 上对 "tcp" + "0.0.0.0" 可能创建 IPv6 双栈通配监听，
+	// 不能真正实现“仅 IPv4”。用 tcp4/tcp6 明确限制监听地址族。
+	network := "tcp"
+	switch NormalizeListenMode(s.listenMode) {
+	case ListenIPv4:
+		network = "tcp4"
+	case ListenIPv6:
+		network = "tcp6"
+	}
 	opts := &server.ServerOpts{
 		Name:    "Easy FTP Server",
 		Factory: factory,
@@ -330,7 +496,8 @@ func (s *FTPServer) Start() error {
 			}
 			return port
 		}(),
-		Hostname: "0.0.0.0",
+		Hostname: hostname,
+		Network:  network,
 		Auth:     &ftpAuth{username: s.username, password: s.password},
 	}
 
