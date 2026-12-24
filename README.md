@@ -2,6 +2,8 @@
 
 [English](README.md) | [中文](README_ZH.md)
 
+> 💙 **Proudly powered by DeepSeek-V4.1-Flash.**
+
 > Tired of setting up FTP servers?
 > 
 > Frustrated with complex configurations?
@@ -19,12 +21,23 @@ This is a **super simple** FTP server!
 - 🔒 Built-in user authentication, secure and reliable
 - 🎨 Clean interface, foolproof operation
 - 🔄 Support auto-start, worry-free
+- 🌐 Listen on IPv4 only, IPv6 link-local (fe80) only, or both
+- 📋 Copy-ready FTP addresses (IPv6 link-local URLs are shareable, without a server-local zone ID)
+- 🖥️ Compact single-screen GUI (440×664) that auto-fits smaller displays
 
 It's that simple! Choose a directory, set a password, click start, done! 🚀
 
 ## 💫 Interface Preview
 
 ![Interface Preview](assets/demo_en.png)
+
+## ✨ What's new in this fork
+
+- IPv4-only (`tcp4`), IPv6-only (`tcp6`), and dual-stack listening modes; each mode actually listens on its matching address family.
+- Link-local IPv6 (`fe80::`) support, with local `goftp` fixes for IPv6 passive mode (EPSV) and listener address-family selection.
+- Prefers a real LAN adapter (Ethernet/Wi-Fi) for the advertised address; VPN/TUN virtual adapters are not advertised.
+- Compact one-screen GUI (440×664): justified Chinese labels, right-aligned English labels, 32px field spacing, centered/adaptive address rows, and automatic height fit on small displays.
+- Existing `config.json` files remain compatible; a missing `ListenMode` defaults to IPv4.
 
 ## 🛠️ Open Source Credits
 
@@ -43,6 +56,7 @@ Special thanks to these amazing projects that made this simple FTP server possib
 ## 🎯 Requirements
 
 - Windows 7+ (64-bit)
+- For building: Go 1.22+, Node.js 18+, and Wails CLI v2.9.2
 
 ## 🗺️ Roadmap
 
@@ -74,10 +88,10 @@ You can download the latest pre-built binaries from the [Releases](https://githu
 
 ```bash
 # Make sure you have installed
-- Go 1.18+
-- Node.js 14+
-- npm or yarn
-- Wails CLI
+- Go 1.22+
+- Node.js 18+
+- npm
+- Wails CLI v2.9.2 (go install github.com/wailsapp/wails/v2/cmd/wails@v2.9.2)
 ```
 
 #### Development Mode
@@ -96,7 +110,7 @@ wails dev
 
 ```bash
 # Generate release version
-wails build
+wails build -platform windows/amd64 -clean
 ```
 
 ## 🤝 Contributing

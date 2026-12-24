@@ -8,7 +8,11 @@
     "autoStart": "开机启动",
     "selectDir": "选择目录",
     "start": "启动服务器",
-    "stop": "停止服务器"
+    "stop": "停止服务器",
+    "listenMode": "监听地址",
+    "listenIPv4": "IPv4",
+    "listenIPv6": "IPv6",
+    "listenBoth": "IPv4 + IPv6"
   },
   "messages": {
     "serverStarted": "FTP 服务器已启动",
@@ -19,14 +23,23 @@
     "serverRunning": "服务器运行中",
     "serverNotRunning": "服务器未运行",
     "configureServer": "配置服务器",
-    "copied": "已复制到剪贴板"
+    "copied": "已复制到剪贴板",
+    "saveConfigError": "保存配置失败",
+    "loadConfigError": "加载配置失败",
+    "selectDirError": "选择目录失败",
+    "startServerError": "启动服务器失败",
+    "stopServerError": "停止服务器失败",
+    "setAutoStartError": "设置开机自启失败"
   },
   "buttons": {
-    "copy": "复制"
+    "copy": "复制",
+    "minimize": "最小化",
+    "close": "关闭"
   },
   "tooltips": {
     "autoStart": "系统启动时自动运行服务器",
-    "port": "FTP 服务器端口（默认：21）",
-    "rootDir": "通过 FTP 共享的目录"
+    "port": "FTP 服务器端口（默认：2121）",
+    "rootDir": "通过 FTP 共享的目录",
+    "listenMode": "选择服务器监听的地址类型"
   }
 }

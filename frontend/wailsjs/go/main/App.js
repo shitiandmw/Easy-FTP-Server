@@ -10,8 +10,8 @@ export function GetDefaultConfig() {
   return window['go']['main']['App']['GetDefaultConfig']();
 }
 
-export function GetServerIP() {
-  return window['go']['main']['App']['GetServerIP']();
+export function GetServerAddresses() {
+  return window['go']['main']['App']['GetServerAddresses']();
 }
 
 export function Greet(arg1) {

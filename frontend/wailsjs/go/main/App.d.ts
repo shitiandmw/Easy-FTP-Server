@@ -6,7 +6,7 @@ export function CheckAutoStart():Promise<boolean>;
 
 export function GetDefaultConfig():Promise<main.DefaultConfig>;
 
-export function GetServerIP():Promise<string>;
+export function GetServerAddresses():Promise<Array<string>>;
 
 export function Greet(arg1:string):Promise<string>;
 

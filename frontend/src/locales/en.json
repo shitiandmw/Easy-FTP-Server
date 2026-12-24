@@ -8,7 +8,11 @@
     "autoStart": "Auto Start",
     "selectDir": "Select Directory",
     "start": "Start Server",
-    "stop": "Stop Server"
+    "stop": "Stop Server",
+    "listenMode": "Listen Address",
+    "listenIPv4": "IPv4",
+    "listenIPv6": "IPv6",
+    "listenBoth": "IPv4 + IPv6"
   },
   "messages": {
     "serverStarted": "FTP Server Started",
@@ -19,14 +23,23 @@
     "serverRunning": "Server is running",
     "serverNotRunning": "Server is not running",
     "configureServer": "Configure Server",
-    "copied": "Copied to clipboard"
+    "copied": "Copied to clipboard",
+    "saveConfigError": "Failed to save configuration",
+    "loadConfigError": "Failed to load configuration",
+    "selectDirError": "Failed to select directory",
+    "startServerError": "Failed to start server",
+    "stopServerError": "Failed to stop server",
+    "setAutoStartError": "Failed to set auto start"
   },
   "buttons": {
-    "copy": "Copy"
+    "copy": "Copy",
+    "minimize": "Minimize",
+    "close": "Close"
   },
   "tooltips": {
     "autoStart": "Start server when system boots",
-    "port": "FTP server port (default: 21)",
-    "rootDir": "Directory to share via FTP"
+    "port": "FTP server port (default: 2121)",
+    "rootDir": "Directory to share via FTP",
+    "listenMode": "Address family the FTP server listens on"
   }
 }

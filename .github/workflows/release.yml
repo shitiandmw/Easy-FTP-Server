@@ -12,8 +12,8 @@ jobs:
     strategy:
       matrix:
         platform: [windows-latest]
-        go-version: [1.22.0]
-        node-version: [16.x]
+        go-version: [1.22.x]
+        node-version: [20.x]
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v2
@@ -31,7 +31,7 @@ jobs:
           node-version: ${{ matrix.node-version }}
 
       - name: Install Wails
-        run: go install github.com/wailsapp/wails/v2/cmd/wails@latest
+        run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.9.2
 
       - name: Build Frontend
         run: |
